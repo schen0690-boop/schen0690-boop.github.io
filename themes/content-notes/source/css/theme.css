@@ -610,3 +610,8 @@ textarea.cms-input { min-height: 80px; resize: vertical; }
   .cms-modal-foot.editor-actions .editor-action-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .cms-modal-foot.editor-actions .editor-action-group #cms-btn-cancel { grid-column: span 2; }
 }
+
+/* hero title mobile fit */
+@media (max-width: 767px) {
+  .hero-title { font-size: 2.1rem; letter-spacing: .03em; white-space: nowrap; }
+}

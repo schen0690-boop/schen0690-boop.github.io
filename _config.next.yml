@@ -1,0 +1,9 @@
+# NEXT 主题配置覆盖（由 Hexo 自动合并到主题配置）
+scheme: Muse
+darkmode: false
+motion:
+  enable: false
+inject:
+  head:
+    - '<link rel="stylesheet" href="/css/custom.css">'
+  bottom:

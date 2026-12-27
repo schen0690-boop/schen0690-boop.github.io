@@ -1,0 +1,8 @@
+<div class="page-paper page-generic">
+  <div class="page-head">
+    <h1 class="page-title"><%= page.title %></h1>
+    <button type="button" class="btn btn-outline" data-cms-edit-page="<%= page.path %>">编辑页面</button>
+  </div>
+  <div class="markdown-body" id="cms-page-body"><%- page.content %></div>
+</div>
+<script type="application/json" id="cms-page-context">{"type":"page","path":<%- JSON.stringify(page.path) %>,"title":<%- JSON.stringify(page.title) %>}</script>

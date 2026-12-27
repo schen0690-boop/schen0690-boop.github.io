@@ -1,0 +1,31 @@
+<%
+  var _cats = post.categories ? (post.categories.toArray ? post.categories.toArray() : post.categories) : [];
+  var _catName = (_cats && _cats.length) ? _cats[0].name : 'AI 归纳';
+  var _tags = post.tags ? (post.tags.toArray ? post.tags.toArray() : post.tags) : [];
+  var _coverRaw = post.cover ? String(post.cover) : '';
+  var _cover = _coverRaw ? ((_coverRaw.indexOf('http') === 0 || _coverRaw.indexOf('/') === 0) ? _coverRaw : url_for(_coverRaw)) : url_for('/img/default-cover.svg');
+  var _excerpt = truncate(strip_html(post.excerpt || post.content || ''), { length: 115 });
+%>
+<article class="post-card" data-cms-card-path="<%= post.path %>">
+  <div class="post-card-tools">
+    <button type="button" class="btn-card-edit" data-cms-edit="<%= post.path %>">编辑</button>
+    <button type="button" class="btn-card-delete edit-only" data-cms-delete="<%= post.path %>">删除</button>
+  </div>
+  <a class="post-card-cover" href="<%- url_for(post.path) %>">
+    <img src="<%= _cover %>" alt="<%= post.title %>" loading="lazy">
+    <span class="post-card-cat"><%= _catName %></span>
+  </a>
+  <div class="post-card-body">
+    <time class="post-card-date" datetime="<%- date(post.date, 'YYYY-MM-DD') %>"><%= date(post.date, 'YYYY-MM-DD') %></time>
+    <h3 class="post-card-title"><a href="<%- url_for(post.path) %>"><%= post.title %></a></h3>
+    <p class="post-card-excerpt"><%= _excerpt %></p>
+    <div class="post-card-foot">
+      <div class="post-card-tags">
+        <% _tags.slice(0, 3).forEach(function (t) { %>
+          <a class="tag-chip" href="<%- url_for(t.path) %>"># <%= t.name %></a>
+        <% }); %>
+      </div>
+      <a class="post-card-more" href="<%- url_for(post.path) %>">阅读全文 →</a>
+    </div>
+  </div>
+</article>

@@ -1,0 +1,21 @@
+<%
+  var _posts = page.posts ? (page.posts.toArray ? page.posts.toArray() : page.posts) : [];
+  var _headTitle = '全部归档';
+  var _headDesc = '按时间顺序整理的全部内容。';
+  if (page.category) { _headTitle = '分类：' + page.category; _headDesc = '该分类下的全部归纳笔记。'; }
+  else if (page.tag) { _headTitle = '标签：' + page.tag; _headDesc = '带有该标签的全部内容。'; }
+  else if (page.year) { _headTitle = page.year + ' 年' + (page.month ? ' ' + page.month + ' 月' : '') + '归档'; _headDesc = '该时间段发布的内容。'; }
+%>
+<div class="page-paper archive-head-paper">
+  <h1 class="page-title"><%= _headTitle %></h1>
+  <p class="page-lead"><%= _headDesc %></p>
+  <p class="archive-count">共 <%= _posts.length %> 篇<%= typeof page.total !== 'undefined' ? '（总计 ' + page.total + ' 篇）' : '' %></p>
+</div>
+<section class="stream-section">
+  <div class="post-grid" id="post-grid">
+    <% _posts.forEach(function (post) { %>
+      <%- partial('_partial/article-card', { post: post }) %>
+    <% }); %>
+  </div>
+  <div class="pagination-wrap"><%- paginator({ prev_text: '← 上一页', next_text: '下一页 →' }) %></div>
+</section>

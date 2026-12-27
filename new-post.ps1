@@ -14,7 +14,7 @@ Set-Location -LiteralPath $PSScriptRoot
 $LogDir = Join-Path $PSScriptRoot '.logs'
 if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
 $LogFile = Join-Path $LogDir 'new-post.log'
-$Utf8Bom = New-Object System.Text.UTF8Encoding($true)
+$Utf8Bom = New-Object System.Text.UTF8Encoding($false)
 
 function Write-Log([string]$Text) {
   $line = '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Text
@@ -48,9 +48,9 @@ try {
     ('title: ' + $safeTitle),
     ('date: ' + $dateStr),
     'tags:',
-    '  - note',
+    '  - ai',
     'categories:',
-    '  - uncategorized',
+    '  - ai-knowledge',
     '---',
     '',
     'Write the introduction here. Home page shows everything before the more tag.',

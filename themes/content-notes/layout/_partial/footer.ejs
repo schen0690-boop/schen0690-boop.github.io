@@ -1,0 +1,15 @@
+<footer class="site-footer" id="site-footer">
+  <div class="container footer-inner">
+    <div class="footer-brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>内容归纳 · <%= config.subtitle %></span>
+    </div>
+    <div class="footer-links">
+      <a href="<%- url_for('/about/') %>">关于</a>
+      <a href="<%- url_for('/archives/') %>">归档</a>
+      <a href="<%- url_for('/gallery/') %>">图库</a>
+      <a href="<%= theme.social_github || 'https://github.com/schen0690-boop' %>" target="_blank" rel="noopener">GitHub</a>
+    </div>
+    <p class="footer-copy">© <%= date(new Date(), 'YYYY') %> <%= config.author %> · 围绕大模型、RAG、AI Agent 与 AI 工具实践的内容归纳</p>
+  </div>
+</footer>

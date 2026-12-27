@@ -1,301 +1,160 @@
-# publish.ps1 - one-click build and publish for the Hexo blog.
-# Flow: hexo clean + generate -> verify -> commit/push source to origin main
-#       -> push public/ to gh-pages via a temp clone -> ensure GitHub Pages
-#       -> poll the public site. Pure ASCII on purpose (Windows PowerShell 5.1 safe).
-[CmdletBinding()]
 param(
-  [string]$Message = ''
+    [switch]$BuildOnly,
+    [string]$CommitMessage = ""
 )
 
 $ErrorActionPreference = 'Stop'
-Set-Location -LiteralPath $PSScriptRoot
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
+$Root = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $Root
 
-$RepoSlug = 'schen0690-boop/schen0690-boop.github.io'
-$RepoUrl  = 'https://github.com/schen0690-boop/schen0690-boop.github.io.git'
-$SiteUrl  = 'https://schen0690-boop.github.io/'
-$Gh       = 'C:\Program Files\GitHub CLI\gh.exe'
-$LogDir   = Join-Path $PSScriptRoot '.logs'
-if (-not (Test-Path -LiteralPath $LogDir)) { New-Item -ItemType Directory -Path $LogDir -Force | Out-Null }
-$LogFile  = Join-Path $LogDir 'publish.log'
-$Utf8     = New-Object System.Text.UTF8Encoding($false)
+$Owner = 'schen0690-boop'
+$Repo = 'schen0690-boop.github.io'
+$Branch = 'main'
+$WorkflowFile = 'deploy-pages.yml'
+$LiveBase = 'https://schen0690-boop.github.io'
 
-function Write-Log([string]$Text) {
-  $line = '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Text
-  Write-Host $line
-  [System.IO.File]::AppendAllText($LogFile, $line + "`r`n", $Utf8)
-}
-
-function Show-Tail([string]$Path) {
-  if (Test-Path -LiteralPath $Path) {
-    Get-Content -LiteralPath $Path -Tail 15 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
-  }
-}
-
-# Run an external command, redirect all output to a log file, return the exit code.
-function Invoke-Logged([string]$Exe, [string[]]$ArgList, [string]$LogName) {
-  $logPath = Join-Path $LogDir $LogName
-  $prev = $ErrorActionPreference
-  $ErrorActionPreference = 'Continue'
-  & $Exe @ArgList *> $logPath
-  $code = $LASTEXITCODE
-  $ErrorActionPreference = $prev
-  return $code
-}
-
-function Get-GitString([string[]]$ArgList, [string]$LogName) {
-  $logPath = Join-Path $LogDir $LogName
-  $prev = $ErrorActionPreference
-  $ErrorActionPreference = 'Continue'
-  & git @ArgList *> $logPath
-  $code = $LASTEXITCODE
-  $ErrorActionPreference = $prev
-  $text = ''
-  if (Test-Path -LiteralPath $logPath) { $text = [System.IO.File]::ReadAllText($logPath, $Utf8) }
-  return @{ Code = $code; Text = $text }
-}
-
-$tempDir = $null
-$exitCode = 0
-
-try {
-  Write-Log '=== publish.ps1 start ==='
-
-  # ---------- 1. Build with official hexo CLI ----------
-  $hexo = Join-Path $PSScriptRoot 'node_modules\.bin\hexo.cmd'
-  if (-not (Test-Path -LiteralPath $hexo)) { throw "hexo CLI not found: $hexo (run npm install)" }
-
-  $codeClean = Invoke-Logged $hexo @('clean') 'publish-clean.log'
-  if ($codeClean -ne 0) { Show-Tail (Join-Path $LogDir 'publish-clean.log'); throw "hexo clean failed (exit $codeClean)" }
-
-  $codeGen = Invoke-Logged $hexo @('generate') 'publish-generate.log'
-  if ($codeGen -ne 0) { Show-Tail (Join-Path $LogDir 'publish-generate.log'); throw "hexo generate failed (exit $codeGen)" }
-  Write-Log 'hexo clean + generate OK'
-
-  $indexPath = Join-Path $PSScriptRoot 'public\index.html'
-  if (-not (Test-Path -LiteralPath $indexPath)) { throw 'public\index.html not found after generate' }
-  $html = [System.IO.File]::ReadAllText($indexPath, [System.Text.Encoding]::UTF8)
-  if (-not [regex]::IsMatch($html, '(?s)<head>.*?/css/custom\.css.*?</head>')) {
-    throw 'public/index.html <head> does not reference /css/custom.css - refusing to publish'
-  }
-  Write-Log 'Verified: public/index.html <head> references /css/custom.css'
-
-  # ---------- 2. Commit and push source to origin main ----------
-  $codeAdd = Invoke-Logged 'git' @('add', '-A') 'publish-git-add.log'
-  if ($codeAdd -ne 0) { Show-Tail (Join-Path $LogDir 'publish-git-add.log'); throw "git add failed (exit $codeAdd)" }
-
-  $staged = @(& git status --porcelain)
-  $stagedCount = ($staged | Where-Object { $_ -and $_.Trim() }).Count
-  Write-Log "Staged source changes: $stagedCount"
-
-  if ($stagedCount -gt 0) {
-    $msg = $Message
-    if (-not $msg) { $msg = 'Update blog source ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
-    $codeCommit = Invoke-Logged 'git' @('commit', '-m', $msg) 'publish-git-commit.log'
-    if ($codeCommit -ne 0) { Show-Tail (Join-Path $LogDir 'publish-git-commit.log'); throw "git commit failed (exit $codeCommit)" }
-    Write-Log "Committed source: $msg"
-
-    $codePushMain = Invoke-Logged 'git' @('push', 'origin', 'main') 'publish-git-push-main.log'
-    if ($codePushMain -ne 0) { Show-Tail (Join-Path $LogDir 'publish-git-push-main.log'); throw "git push origin main failed (exit $codePushMain)" }
-    Write-Log 'Pushed source to origin main'
-  } else {
-    Write-Log 'No source changes to commit'
-  }
-
-  # ---------- 3. Deploy static site to gh-pages ----------
-  $tempRoot = [System.IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
-  $tempDir = Join-Path $tempRoot ('blog-gh-pages-' + [guid]::NewGuid().ToString('N'))
-  New-Item -ItemType Directory -Path $tempDir -Force | Out-Null
-  Write-Log "Temp deploy dir: $tempDir"
-
-  $lsRemote = Get-GitString @('ls-remote', '--heads', $RepoUrl, 'gh-pages') 'publish-lsremote.log'
-  $hasGhPages = ($lsRemote.Code -eq 0 -and $lsRemote.Text -match 'refs/heads/gh-pages')
-
-  if ($hasGhPages) {
-    $codeClone = Invoke-Logged 'git' @('clone', '--branch', 'gh-pages', '--single-branch', $RepoUrl, $tempDir) 'publish-clone-gh-pages.log'
-    if ($codeClone -ne 0) { Show-Tail (Join-Path $LogDir 'publish-clone-gh-pages.log'); throw "git clone gh-pages failed (exit $codeClone)" }
-    Write-Log 'Cloned existing gh-pages branch'
-  } else {
-    $codeInit = Invoke-Logged 'git' @('-C', $tempDir, 'init') 'publish-init-gh-pages.log'
-    if ($codeInit -ne 0) { throw "git init failed (exit $codeInit)" }
-    $codeOrphan = Invoke-Logged 'git' @('-C', $tempDir, 'checkout', '--orphan', 'gh-pages') 'publish-orphan-gh-pages.log'
-    if ($codeOrphan -ne 0) { Show-Tail (Join-Path $LogDir 'publish-orphan-gh-pages.log'); throw "git checkout --orphan gh-pages failed (exit $codeOrphan)" }
-    $codeRemote = Invoke-Logged 'git' @('-C', $tempDir, 'remote', 'add', 'origin', $RepoUrl) 'publish-remote-gh-pages.log'
-    if ($codeRemote -ne 0) { Show-Tail (Join-Path $LogDir 'publish-remote-gh-pages.log'); throw "git remote add failed (exit $codeRemote)" }
-    Write-Log 'Initialized orphan gh-pages branch'
-  }
-
-  # Clean temp dir except .git, after validating it is inside TEMP and not empty.
-  $resolvedTmp = (Resolve-Path -LiteralPath $tempDir).Path.TrimEnd('\')
-  if ([string]::IsNullOrWhiteSpace($resolvedTmp) -or $resolvedTmp -eq $tempRoot -or -not $resolvedTmp.StartsWith($tempRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
-    throw "Refusing to clean directory outside TEMP: $resolvedTmp"
-  }
-  $others = @(Get-ChildItem -LiteralPath $resolvedTmp -Force | Where-Object { $_.Name -ne '.git' })
-  foreach ($item in $others) { Remove-Item -LiteralPath $item.FullName -Recurse -Force }
-  Write-Log "Cleaned $($others.Count) old entries in temp dir"
-
-  $publicDir = Join-Path $PSScriptRoot 'public'
-  Copy-Item -Path (Join-Path $publicDir '*') -Destination $resolvedTmp -Recurse -Force
-  [System.IO.File]::WriteAllText((Join-Path $resolvedTmp '.nojekyll'), '', $Utf8)
-  Write-Log 'Copied public/* and wrote .nojekyll'
-
-  $codeAddPages = Invoke-Logged 'git' @('-C', $resolvedTmp, 'add', '-A') 'publish-git-add-pages.log'
-  if ($codeAddPages -ne 0) { Show-Tail (Join-Path $LogDir 'publish-git-add-pages.log'); throw "git add (gh-pages) failed (exit $codeAddPages)" }
-
-  $pagesStatus = @(& git -C $resolvedTmp status --porcelain)
-  $pagesCount = ($pagesStatus | Where-Object { $_ -and $_.Trim() }).Count
-  Write-Log "Staged static site changes: $pagesCount"
-
-  if ($pagesCount -gt 0) {
-    $pagesMsg = 'Deploy site ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')
-    $codeCommitPages = Invoke-Logged 'git' @('-C', $resolvedTmp, 'commit', '-m', $pagesMsg) 'publish-git-commit-pages.log'
-    if ($codeCommitPages -ne 0) { Show-Tail (Join-Path $LogDir 'publish-git-commit-pages.log'); throw "git commit (gh-pages) failed (exit $codeCommitPages)" }
-    Write-Log "Committed static site: $pagesMsg"
-  } else {
-    Write-Log 'No static site changes to commit'
-  }
-
-  # HEAD of gh-pages to be built by GitHub Pages (new deploy commit or existing HEAD).
-  & git -C $resolvedTmp rev-parse HEAD *> (Join-Path $LogDir 'publish-deploy-sha.log')
-  $deploySha = ((Get-Content -LiteralPath (Join-Path $LogDir 'publish-deploy-sha.log') | Select-Object -First 1) + '').Trim()
-  if (-not $deploySha) { throw 'Could not resolve gh-pages HEAD sha' }
-  Write-Log "gh-pages HEAD: $deploySha"
-  if ($pagesCount -eq 0) { & git -C $resolvedTmp fetch origin gh-pages *> (Join-Path $LogDir 'publish-fetch-pages.log') }
-
-  if ($pagesCount -gt 0 -or -not $hasGhPages) {
-    $codePushPages = Invoke-Logged 'git' @('-C', $resolvedTmp, 'push', '-u', 'origin', 'gh-pages') 'publish-git-push-gh-pages.log'
-    if ($codePushPages -ne 0) { Show-Tail (Join-Path $LogDir 'publish-git-push-gh-pages.log'); throw "git push origin gh-pages failed (exit $codePushPages)" }
-    Write-Log 'Pushed gh-pages to origin'
-  } else {
-    Write-Log 'gh-pages already up to date'
-  }
-
-  # ---------- 4. Ensure GitHub Pages source is gh-pages / ----------
-  if (-not (Test-Path -LiteralPath $Gh)) { throw "gh CLI not found: $Gh" }
-  $pagesApi = "repos/$RepoSlug/pages"
-  $bodyFile = Join-Path $LogDir 'pages-body.json'
-  [System.IO.File]::WriteAllText($bodyFile, '{"build_type":"legacy","source":{"branch":"gh-pages","path":"/"}}', $Utf8)
-
-  & $Gh api $pagesApi *> (Join-Path $LogDir 'publish-pages-get1.log')
-  $codePagesGet = $LASTEXITCODE
-  if ($codePagesGet -ne 0) {
-    Write-Log "GitHub Pages not configured yet (GET exit $codePagesGet); creating with POST..."
-    & $Gh api $pagesApi -X POST --input $bodyFile *> (Join-Path $LogDir 'publish-pages-post.log')
-    $codePagesPost = $LASTEXITCODE
-    if ($codePagesPost -ne 0) {
-      Write-Log "POST failed (exit $codePagesPost); trying PUT..."
-      & $Gh api $pagesApi -X PUT --input $bodyFile *> (Join-Path $LogDir 'publish-pages-put.log')
-      $codePagesPut = $LASTEXITCODE
-      if ($codePagesPut -ne 0) {
-        Show-Tail (Join-Path $LogDir 'publish-pages-put.log')
-        throw "Failed to configure GitHub Pages via gh api (POST $codePagesPost, PUT $codePagesPut)"
-      }
+function Invoke-Native {
+    param(
+        [Parameter(Mandatory = $true)][string]$File,
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [Parameter(Mandatory = $true)][string]$Label
+    )
+    Write-Host ("==> " + $Label)
+    $oldEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $File @Arguments 2>&1 | ForEach-Object { Write-Host ("    " + $_.ToString()) }
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $oldEap
+    if ($code -ne 0) {
+        throw ("Command failed with exit code " + $code + ": " + $Label)
     }
-    Write-Log 'GitHub Pages configured (gh-pages, /)'
-  }
+}
 
-  $pagesText = ''
-  & $Gh api $pagesApi *> (Join-Path $LogDir 'publish-pages-get2.log')
-  $codePagesGet2 = $LASTEXITCODE
-  if ($codePagesGet2 -ne 0) {
-    Show-Tail (Join-Path $LogDir 'publish-pages-get2.log')
-    throw "gh api GET pages failed (exit $codePagesGet2)"
-  }
-  $pagesText = [System.IO.File]::ReadAllText((Join-Path $LogDir 'publish-pages-get2.log'), $Utf8)
-  $branchOk = ($pagesText -match '"branch"\s*:\s*"gh-pages"')
-  $buildTypeOk = ($pagesText -match '"build_type"\s*:\s*"legacy"')
-  if (-not ($branchOk -and $buildTypeOk)) {
-    Write-Log "Pages config mismatch (branchGhPages=$branchOk buildTypeLegacy=$buildTypeOk); applying PUT once..."
-    & $Gh api $pagesApi -X PUT --input $bodyFile *> (Join-Path $LogDir 'publish-pages-put2.log')
-    $codePut2 = $LASTEXITCODE
-    if ($codePut2 -ne 0) { Show-Tail (Join-Path $LogDir 'publish-pages-put2.log'); throw "gh api PUT pages failed (exit $codePut2)" }
-    & $Gh api $pagesApi *> (Join-Path $LogDir 'publish-pages-get3.log')
-    $pagesText = [System.IO.File]::ReadAllText((Join-Path $LogDir 'publish-pages-get3.log'), $Utf8)
-    if (-not ($pagesText -match '"branch"\s*:\s*"gh-pages"' -and $pagesText -match '"build_type"\s*:\s*"legacy"')) {
-      throw 'GitHub Pages config still not legacy/gh-pages after PUT'
+function Invoke-GhText {
+    param([string[]]$Arguments)
+    $ghCmd = Get-Command gh -ErrorAction SilentlyContinue
+    $ghPath = if ($ghCmd) { $ghCmd.Source } elseif (Test-Path 'C:\Program Files\GitHub CLI\gh.exe') { 'C:\Program Files\GitHub CLI\gh.exe' } else { $null }
+    if (-not $ghPath) { throw 'GitHub CLI (gh.exe) was not found.' }
+    $oldEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $out = & $ghPath @Arguments 2>&1
+    $code = $LASTEXITCODE
+    $ErrorActionPreference = $oldEap
+    $text = ($out | ForEach-Object { $_.ToString() }) -join "`n"
+    return @{ Code = $code; Text = $text }
+}
+
+Write-Host '==> Step 1: Hexo clean and generate'
+$hexoBin = Join-Path $Root 'node_modules\.bin\hexo.cmd'
+if (-not (Test-Path $hexoBin)) { throw "Hexo CLI not found at $hexoBin. Run npm install first." }
+Invoke-Native -File $hexoBin -Arguments @('clean') -Label 'hexo clean'
+Invoke-Native -File $hexoBin -Arguments @('generate') -Label 'hexo generate'
+
+Write-Host '==> Step 2: Verify static build output'
+$zeroHtml = @(Get-ChildItem (Join-Path $Root 'public') -Recurse -Filter '*.html' -ErrorAction SilentlyContinue | Where-Object { $_.Length -eq 0 })
+if ($zeroHtml.Count -gt 0) {
+    $names = ($zeroHtml | Select-Object -First 5 -ExpandProperty FullName) -join ', '
+    throw ("Build produced empty HTML files: " + $names)
+}
+$indexFile = Join-Path $Root 'public\index.html'
+$indexHtml = Get-Content $indexFile -Raw -Encoding UTF8
+if (-not $indexHtml.Contains('cms-app.js') -or -not $indexHtml.Contains('theme.css')) {
+    throw 'Generated index.html is missing theme.css or cms-app.js.'
+}
+$cmsDataFile = Join-Path $Root 'public\cms-data.json'
+if (-not (Test-Path $cmsDataFile)) { throw 'public/cms-data.json was not generated.' }
+$cmsJson = Get-Content $cmsDataFile -Raw -Encoding UTF8 | ConvertFrom-Json
+if (-not $cmsJson.items -or $cmsJson.items.Count -lt 1) { throw 'cms-data.json contains no items.' }
+Write-Host ("    Verified build: " + $cmsJson.items.Count + " content items in cms-data.json, 0 empty HTML files.")
+
+if ($BuildOnly) {
+    Write-Host '==> BuildOnly mode completed successfully. Nothing pushed.'
+    exit 0
+}
+
+Write-Host '==> Step 3: Ensure GitHub Pages uses GitHub Actions (build_type=workflow)'
+$pagesCheck = Invoke-GhText -Arguments @('api', "repos/$Owner/$Repo/pages")
+if ($pagesCheck.Code -eq 0) {
+    $pagesObj = $pagesCheck.Text | ConvertFrom-Json
+    if ($pagesObj.build_type -ne 'workflow') {
+        $putPages = Invoke-GhText -Arguments @('api', '-X', 'PUT', "repos/$Owner/$Repo/pages", '-f', 'build_type=workflow')
+        if ($putPages.Code -ne 0) {
+            Write-Host ('    WARN: could not set build_type=workflow: ' + $putPages.Text)
+        } else {
+            Write-Host '    Pages build_type updated to workflow.'
+        }
     }
-  }
-  Write-Log 'GitHub Pages config confirmed: build_type=legacy branch=gh-pages path=/'
+}
 
-  # ---------- 5. Poll latest Pages build + public site (12s x 20 = 240s) ----------
-  Write-Log "Polling GitHub Pages build and $SiteUrl ..."
-  $verified = $false
-  $lastError = ''
-  $rebuildTriggered = $false
-  $buildsApi = "repos/$RepoSlug/pages/builds"
-  $latestBuildLog = Join-Path $LogDir 'publish-pages-build-latest.log'
-  for ($i = 1; $i -le 20; $i++) {
-    $buildOk = $false
-    $buildInfo = ''
-    & $Gh api ($buildsApi + '/latest') *> $latestBuildLog
-    if ($LASTEXITCODE -eq 0) {
-      $buildInfo = [System.IO.File]::ReadAllText($latestBuildLog, $Utf8)
-      $bCommit = ''; $bStatus = ''; $bSha = ''
-      if ($buildInfo -match '"commit"\s*:\s*"([^"]*)"') { $bCommit = $Matches[1] }
-      if ($buildInfo -match '"status"\s*:\s*"([^"]*)"') { $bStatus = $Matches[1] }
-      if ($buildInfo -match '"sha"\s*:\s*"([^"]*)"') { $bSha = $Matches[1] }
-      if ($pagesCount -gt 0) {
-        $matchesDeploy = ($bCommit -eq $deploySha -or ($bCommit -eq '' -and $bSha -eq $deploySha))
-        $buildOk = ($matchesDeploy -and $bStatus -eq 'built')
-        if ($matchesDeploy -and $bStatus -eq 'errored' -and -not $rebuildTriggered) {
-          Write-Log 'Latest build for deploy commit errored; triggering one rebuild...'
-          & $Gh api $buildsApi -X POST *> (Join-Path $LogDir 'publish-pages-rebuild.log')
-          if ($LASTEXITCODE -ne 0) { Show-Tail (Join-Path $LogDir 'publish-pages-rebuild.log') }
-          $rebuildTriggered = $true
+Write-Host '==> Step 4: Commit and push source to main'
+$gitCmd = (Get-Command git -ErrorAction SilentlyContinue)
+$gitExe = if ($gitCmd) { $gitCmd.Source } elseif (Test-Path 'D:\software\Git\cmd\git.exe') { 'D:\software\Git\cmd\git.exe' } else { throw 'git.exe not found.' }
+Invoke-Native -File $gitExe -Arguments @('add', '-A') -Label 'git add -A'
+
+$oldEap = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+& $gitExe diff --cached --quiet
+$diffCode = $LASTEXITCODE
+$ErrorActionPreference = $oldEap
+if ($diffCode -ne 0) {
+    $msg = if ($CommitMessage.Trim()) { $CommitMessage.Trim() } else { 'Update blog source via publish.ps1 ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') }
+    Invoke-Native -File $gitExe -Arguments @('commit', '-m', $msg) -Label 'git commit'
+} else {
+    Write-Host '    No new source changes to commit.'
+}
+Invoke-Native -File $gitExe -Arguments @('push', 'origin', $Branch) -Label 'git push origin main'
+
+$headSha = (& $gitExe rev-parse HEAD).Trim()
+Write-Host ("    Local HEAD = " + $headSha)
+
+Write-Host '==> Step 5: Wait for GitHub Actions deploy-pages workflow'
+$endpoint = "repos/$Owner/$Repo/actions/workflows/$WorkflowFile/runs?branch=$Branch&event=push&per_page=10"
+$deadline = (Get-Date).AddMinutes(6)
+$targetRun = $null
+while ((Get-Date) -lt $deadline) {
+    $runsResp = Invoke-GhText -Arguments @('api', $endpoint)
+    if ($runsResp.Code -eq 0) {
+        $runsObj = $runsResp.Text | ConvertFrom-Json
+        $targetRun = $runsObj.workflow_runs | Where-Object { $_.head_sha -eq $headSha } | Select-Object -First 1
+        if ($targetRun) {
+            Write-Host ("    Run status=" + $targetRun.status + " conclusion=" + $targetRun.conclusion + " url=" + $targetRun.html_url)
+            if ($targetRun.status -eq 'completed') { break }
+        } else {
+            Write-Host '    Waiting for workflow run to appear for this commit...'
         }
-      } else {
-        $buildOk = ($bStatus -eq 'built')
-        if ($bStatus -eq 'errored' -and -not $rebuildTriggered) {
-          Write-Log 'Latest build errored; triggering one rebuild...'
-          & $Gh api $buildsApi -X POST *> (Join-Path $LogDir 'publish-pages-rebuild.log')
-          $rebuildTriggered = $true
-        }
-      }
-      $buildInfo = "commit=$bCommit status=$bStatus"
     } else {
-      $buildInfo = 'pages/builds/latest request failed'
+        Write-Host ('    WARN: gh api runs query failed: ' + $runsResp.Text)
     }
-
-    $homeOk = $false
-    $cssOk = $false
-    try {
-      $resp = Invoke-WebRequest -Uri $SiteUrl -UseBasicParsing -TimeoutSec 15
-      if ($resp.StatusCode -eq 200) { $homeOk = $true }
-    } catch { $lastError = $_.Exception.Message }
-    try {
-      $respCss = Invoke-WebRequest -Uri ($SiteUrl + 'css/custom.css') -UseBasicParsing -TimeoutSec 15
-      if ($respCss.StatusCode -eq 200) { $cssOk = $true }
-    } catch { $lastError = $_.Exception.Message }
-
-    if ($buildOk -and $homeOk -and $cssOk) { $verified = $true; break }
-    Write-Log ("  attempt {0}/20: buildOk={1} ({2}) deploySha={3} newStatic={4} home={5} css={6} lastError={7}" -f $i, $buildOk, $buildInfo, $deploySha, $pagesCount, $homeOk, $cssOk, $lastError)
-    Start-Sleep -Seconds 12
-  }
-
-  if ($verified) {
-    Write-Log "Live site verified: $SiteUrl (home 200, css 200)"
-  } else {
-    Write-Log "WARNING: live verification timed out after 240s; push already done. Last error: $lastError"
-    $exitCode = 2
-  }
+    Start-Sleep -Seconds 10
 }
-catch {
-  Write-Log ("FAILED: {0}" -f $_.Exception.Message)
-  $exitCode = 1
-}
-finally {
-  if ($tempDir) {
-    try {
-      $full = [System.IO.Path]::GetFullPath($tempDir).TrimEnd('\')
-      $troot = [System.IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
-      if ($full -and $full -ne $troot -and $full.StartsWith($troot + '\', [System.StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $full)) {
-        Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction SilentlyContinue
-        Write-Log "Removed temp dir: $full"
-      }
-    } catch {
-      Write-Host "WARN: could not remove temp dir: $tempDir"
+
+if (-not $targetRun) { throw 'Timed out waiting for deploy-pages workflow run to start.' }
+if ($targetRun.status -ne 'completed') { throw ('Timed out waiting for workflow completion. See ' + $targetRun.html_url) }
+if ($targetRun.conclusion -ne 'success') { throw ('GitHub Actions deployment failed with conclusion=' + $targetRun.conclusion + '. See ' + $targetRun.html_url) }
+
+Write-Host '==> Step 6: Verify live public URLs'
+$cacheBust = $headSha.Substring(0, 8)
+$urlsToCheck = @(
+    "$LiveBase/?v=$cacheBust",
+    "$LiveBase/css/theme.css?v=$cacheBust",
+    "$LiveBase/js/cms-app.js?v=$cacheBust",
+    "$LiveBase/cms-data.json?v=$cacheBust"
+)
+foreach ($u in $urlsToCheck) {
+    $ok = $false
+    for ($i = 0; $i -lt 6; $i++) {
+        try {
+            $resp = Invoke-WebRequest -Uri $u -UseBasicParsing -TimeoutSec 20
+            if ($resp.StatusCode -eq 200) { $ok = $true; break }
+        } catch {
+            Start-Sleep -Seconds 5
+        }
     }
-  }
+    if (-not $ok) { throw "Live URL check failed: $u" }
+    Write-Host ("    OK 200: " + $u)
 }
 
-Write-Log "=== publish.ps1 end (exit $exitCode) ==="
-exit $exitCode
+Write-Host ''
+Write-Host 'Publish succeeded! Live site:' $LiveBase
+exit 0

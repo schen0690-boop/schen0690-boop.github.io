@@ -1,0 +1,42 @@
+<%
+  var items = theme.gallery_items || [];
+  var links = [
+    { name: 'OpenAI', url: 'https://openai.com/', desc: '大模型与 API 平台的官方文档与研究发布。' },
+    { name: 'Anthropic', url: 'https://www.anthropic.com/', desc: 'Claude 系列模型与提示词工程指南的官方来源。' },
+    { name: 'Hugging Face', url: 'https://huggingface.co/', desc: '开源模型、数据集与评测榜单的社区中心。' }
+  ];
+%>
+<div class="page-paper gallery-page">
+  <div class="page-head">
+    <h1 class="page-title"><%= page.title %></h1>
+    <button type="button" class="btn btn-outline" data-cms-edit-page="<%= page.path %>">编辑页面</button>
+  </div>
+  <div class="markdown-body" id="cms-page-body"><%- page.content %></div>
+</div>
+<section class="gallery-section">
+  <div class="section-head"><h2 class="section-title">知识速览卡片</h2></div>
+  <div class="gallery-grid">
+    <% items.forEach(function (item) { %>
+      <div class="gallery-card">
+        <div class="gallery-card-img"><img src="<%- url_for(item.image || '/img/default-cover.svg') %>" alt="<%= item.title %>" loading="lazy"></div>
+        <div class="gallery-card-body">
+          <span class="gallery-tag"><%= item.tag %></span>
+          <h3 class="gallery-title"><%= item.title %></h3>
+          <p class="gallery-desc"><%= item.desc %></p>
+        </div>
+      </div>
+    <% }); %>
+  </div>
+</section>
+<section class="friend-links">
+  <div class="section-head"><h2 class="section-title">官方资源推荐</h2></div>
+  <div class="friend-grid">
+    <% links.forEach(function (l) { %>
+      <a class="friend-card" href="<%= l.url %>" target="_blank" rel="noopener">
+        <strong><%= l.name %></strong>
+        <span><%= l.desc %></span>
+      </a>
+    <% }); %>
+  </div>
+</section>
+<script type="application/json" id="cms-page-context">{"type":"page","path":<%- JSON.stringify(page.path) %>,"title":<%- JSON.stringify(page.title) %>}</script>

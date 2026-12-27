@@ -1,0 +1,23 @@
+<%
+  var _catList = site.categories ? (site.categories.toArray ? site.categories.toArray() : site.categories) : [];
+  var _posts = page.posts ? (page.posts.toArray ? page.posts.toArray() : page.posts) : [];
+%>
+<section id="article-stream" class="stream-section">
+  <div class="section-head">
+    <h2 class="section-title">最新归纳</h2>
+    <span id="cms-local-badge" class="local-badge" hidden>含本地修改</span>
+  </div>
+  <div class="category-quick" id="category-quick">
+    <% _catList.forEach(function (c) { %>
+      <a class="chip" href="<%- url_for(c.path) %>"><%= c.name %> <span class="chip-count"><%= c.length %></span></a>
+    <% }); %>
+    <a class="chip chip-more" href="<%- url_for('/categories/') %>">全部分类 →</a>
+  </div>
+  <div class="post-grid" id="post-grid">
+    <% _posts.forEach(function (post) { %>
+      <%- partial('_partial/article-card', { post: post }) %>
+    <% }); %>
+  </div>
+  <div id="cms-empty-state" class="empty-state" hidden>暂无内容</div>
+  <div class="pagination-wrap"><%- paginator({ prev_text: '← 上一页', next_text: '下一页 →' }) %></div>
+</section>

@@ -1,0 +1,29 @@
+<%
+  var chips = [
+    { label: '大模型与提示词', href: '/categories/大模型与提示词/' },
+    { label: 'RAG 与知识库', href: '/categories/RAG与知识库/' },
+    { label: 'AI Agent 与工作流', href: '/categories/AI-Agent与工作流/' },
+    { label: 'AI 工具与效率', href: '/categories/AI工具与效率/' }
+  ];
+%>
+<section id="mainfirst" class="mainfirst-section container">
+  <div class="mainfirst-card">
+    <div class="mainfirst-text">
+      <p class="mainfirst-label">精选导读 · AI 内容地图</p>
+      <h2 class="mainfirst-title"><%- theme.mainfirst_title %></h2>
+      <p class="mainfirst-desc"><%- theme.mainfirst_desc %></p>
+      <div class="mainfirst-chips">
+        <% chips.forEach(function (c) { %>
+          <a class="chip" href="<%- url_for('/categories/') %>"><%= c.label %></a>
+        <% }); %>
+      </div>
+      <div class="mainfirst-actions">
+        <a class="btn btn-primary" href="<%- url_for('/categories/') %>">进入分类总览 →</a>
+        <a class="btn btn-outline" href="<%- url_for('/gallery/') %>">查看图库</a>
+      </div>
+    </div>
+    <div class="mainfirst-cover">
+      <img src="<%- url_for('/img/mainfirst-cover.svg') %>" alt="AI 内容归纳封面" loading="eager">
+    </div>
+  </div>
+</section>

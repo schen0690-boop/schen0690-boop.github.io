@@ -1,0 +1,51 @@
+<%
+  var post = page;
+  var _cats = post.categories ? (post.categories.toArray ? post.categories.toArray() : post.categories) : [];
+  var _tags = post.tags ? (post.tags.toArray ? post.tags.toArray() : post.tags) : [];
+  var _plain = strip_html(post.content || '').replace(/\s+/g, '');
+  var _words = _plain.length;
+  var _coverRaw = post.cover ? String(post.cover) : '';
+  var _cover = _coverRaw ? ((_coverRaw.indexOf('http') === 0 || _coverRaw.indexOf('/') === 0) ? _coverRaw : url_for(_coverRaw)) : '';
+  var _toc = toc(post.content, { list_number: false, max_depth: 3 });
+%>
+<div class="post-layout">
+  <article class="post-paper article-detail">
+    <a class="back-link" href="<%- url_for('/') %>">← 返回首页</a>
+    <div class="post-meta-bar">
+      <time datetime="<%- date(post.date, 'YYYY-MM-DD') %>"><%= date(post.date, 'YYYY-MM-DD') %></time>
+      <% _cats.forEach(function (c) { %>
+        <a class="cat-pill" href="<%- url_for(c.path) %>"><%= c.name %></a>
+      <% }); %>
+      <% _tags.forEach(function (t) { %>
+        <a class="tag-chip" href="<%- url_for(t.path) %>"># <%= t.name %></a>
+      <% }); %>
+      <span class="word-count">约 <%= _words %> 字</span>
+    </div>
+    <div class="post-title-row">
+      <h1 class="post-title" id="cms-post-title"><%= post.title %></h1>
+      <div class="post-admin-actions">
+        <button type="button" class="btn btn-outline" data-cms-edit-current>编辑</button>
+        <button type="button" class="btn btn-danger-outline edit-only" data-cms-delete-current>删除</button>
+      </div>
+    </div>
+    <% if (_cover) { %>
+      <img class="post-cover" src="<%= _cover %>" alt="<%= post.title %>" loading="eager">
+    <% } %>
+    <div class="markdown-body" id="cms-post-body"><%- post.content %></div>
+    <nav class="post-nav" aria-label="上下篇">
+      <% if (page.prev) { %>
+        <a class="post-nav-item prev" href="<%- url_for(page.prev.path) %>"><span>上一篇</span><strong><%= page.prev.title %></strong></a>
+      <% } %>
+      <% if (page.next) { %>
+        <a class="post-nav-item next" href="<%- url_for(page.next.path) %>"><span>下一篇</span><strong><%= page.next.title %></strong></a>
+      <% } %>
+    </nav>
+  </article>
+  <aside class="post-toc-wrap">
+    <div class="post-toc-card" id="post-toc">
+      <div class="toc-title">本文目录</div>
+      <%- _toc %>
+    </div>
+  </aside>
+</div>
+<script type="application/json" id="cms-page-context">{"type":"post","path":<%- JSON.stringify(post.path) %>,"url":<%- JSON.stringify(url_for(post.path)) %>,"title":<%- JSON.stringify(post.title) %>}</script>

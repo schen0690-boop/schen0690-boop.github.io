@@ -1,11 +1,12 @@
 ---
-title: "CMS 杩滅鍚屾鐪熷疄閾捐矾娴嬭瘯"
-date: "2026-12-27 20:20:34"
+title: "CMS Remote Sync Verification"
+date: "2026-12-27 20:22:33"
 categories:
-  - 澶фā鍨嬩笌鎻愮ず璇峘ntags:
-  - 楠岃瘉
+  - AI Agent
+tags:
+  - CMS
 ---
 
-## 涓存椂楠岃瘉姝ｆ枃
+## Verification Body
 
-鏍囪锛?marker
+CMS_REMOTE_VERIFY_MARKER_202233

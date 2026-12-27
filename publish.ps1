@@ -154,6 +154,13 @@ try {
     Write-Log 'No static site changes to commit'
   }
 
+  # HEAD of gh-pages to be built by GitHub Pages (new deploy commit or existing HEAD).
+  & git -C $resolvedTmp rev-parse HEAD *> (Join-Path $LogDir 'publish-deploy-sha.log')
+  $deploySha = ((Get-Content -LiteralPath (Join-Path $LogDir 'publish-deploy-sha.log') | Select-Object -First 1) + '').Trim()
+  if (-not $deploySha) { throw 'Could not resolve gh-pages HEAD sha' }
+  Write-Log "gh-pages HEAD: $deploySha"
+  if ($pagesCount -eq 0) { & git -C $resolvedTmp fetch origin gh-pages *> (Join-Path $LogDir 'publish-fetch-pages.log') }
+
   if ($pagesCount -gt 0 -or -not $hasGhPages) {
     $codePushPages = Invoke-Logged 'git' @('-C', $resolvedTmp, 'push', '-u', 'origin', 'gh-pages') 'publish-git-push-gh-pages.log'
     if ($codePushPages -ne 0) { Show-Tail (Join-Path $LogDir 'publish-git-push-gh-pages.log'); throw "git push origin gh-pages failed (exit $codePushPages)" }
@@ -166,9 +173,8 @@ try {
   if (-not (Test-Path -LiteralPath $Gh)) { throw "gh CLI not found: $Gh" }
   $pagesApi = "repos/$RepoSlug/pages"
   $bodyFile = Join-Path $LogDir 'pages-body.json'
-  [System.IO.File]::WriteAllText($bodyFile, '{"source":{"branch":"gh-pages","path":"/"}}', $Utf8)
+  [System.IO.File]::WriteAllText($bodyFile, '{"build_type":"legacy","source":{"branch":"gh-pages","path":"/"}}', $Utf8)
 
-  $token = $env:GH_TOKEN
   & $Gh api $pagesApi *> (Join-Path $LogDir 'publish-pages-get1.log')
   $codePagesGet = $LASTEXITCODE
   if ($codePagesGet -ne 0) {
@@ -195,22 +201,60 @@ try {
     throw "gh api GET pages failed (exit $codePagesGet2)"
   }
   $pagesText = [System.IO.File]::ReadAllText((Join-Path $LogDir 'publish-pages-get2.log'), $Utf8)
-  if ($pagesText -notmatch '"branch"\s*:\s*"gh-pages"') {
-    Write-Log 'WARNING: Pages source branch is not gh-pages; re-applying PUT...'
+  $branchOk = ($pagesText -match '"branch"\s*:\s*"gh-pages"')
+  $buildTypeOk = ($pagesText -match '"build_type"\s*:\s*"legacy"')
+  if (-not ($branchOk -and $buildTypeOk)) {
+    Write-Log "Pages config mismatch (branchGhPages=$branchOk buildTypeLegacy=$buildTypeOk); applying PUT once..."
     & $Gh api $pagesApi -X PUT --input $bodyFile *> (Join-Path $LogDir 'publish-pages-put2.log')
     $codePut2 = $LASTEXITCODE
     if ($codePut2 -ne 0) { Show-Tail (Join-Path $LogDir 'publish-pages-put2.log'); throw "gh api PUT pages failed (exit $codePut2)" }
-  } else {
-    $statusValue = ''
-    if ($pagesText -match '"status"\s*:\s*"([^"]*)"') { $statusValue = $Matches[1] }
-    Write-Log "GitHub Pages source confirmed: branch=gh-pages status=$statusValue"
+    & $Gh api $pagesApi *> (Join-Path $LogDir 'publish-pages-get3.log')
+    $pagesText = [System.IO.File]::ReadAllText((Join-Path $LogDir 'publish-pages-get3.log'), $Utf8)
+    if (-not ($pagesText -match '"branch"\s*:\s*"gh-pages"' -and $pagesText -match '"build_type"\s*:\s*"legacy"')) {
+      throw 'GitHub Pages config still not legacy/gh-pages after PUT'
+    }
   }
+  Write-Log 'GitHub Pages config confirmed: build_type=legacy branch=gh-pages path=/'
 
-  # ---------- 5. Poll public site (12s x 20 = 240s) ----------
-  Write-Log "Polling $SiteUrl ..."
+  # ---------- 5. Poll latest Pages build + public site (12s x 20 = 240s) ----------
+  Write-Log "Polling GitHub Pages build and $SiteUrl ..."
   $verified = $false
   $lastError = ''
+  $rebuildTriggered = $false
+  $buildsApi = "repos/$RepoSlug/pages/builds"
+  $latestBuildLog = Join-Path $LogDir 'publish-pages-build-latest.log'
   for ($i = 1; $i -le 20; $i++) {
+    $buildOk = $false
+    $buildInfo = ''
+    & $Gh api ($buildsApi + '/latest') *> $latestBuildLog
+    if ($LASTEXITCODE -eq 0) {
+      $buildInfo = [System.IO.File]::ReadAllText($latestBuildLog, $Utf8)
+      $bCommit = ''; $bStatus = ''; $bSha = ''
+      if ($buildInfo -match '"commit"\s*:\s*"([^"]*)"') { $bCommit = $Matches[1] }
+      if ($buildInfo -match '"status"\s*:\s*"([^"]*)"') { $bStatus = $Matches[1] }
+      if ($buildInfo -match '"sha"\s*:\s*"([^"]*)"') { $bSha = $Matches[1] }
+      if ($pagesCount -gt 0) {
+        $matchesDeploy = ($bCommit -eq $deploySha -or ($bCommit -eq '' -and $bSha -eq $deploySha))
+        $buildOk = ($matchesDeploy -and $bStatus -eq 'built')
+        if ($matchesDeploy -and $bStatus -eq 'errored' -and -not $rebuildTriggered) {
+          Write-Log 'Latest build for deploy commit errored; triggering one rebuild...'
+          & $Gh api $buildsApi -X POST *> (Join-Path $LogDir 'publish-pages-rebuild.log')
+          if ($LASTEXITCODE -ne 0) { Show-Tail (Join-Path $LogDir 'publish-pages-rebuild.log') }
+          $rebuildTriggered = $true
+        }
+      } else {
+        $buildOk = ($bStatus -eq 'built')
+        if ($bStatus -eq 'errored' -and -not $rebuildTriggered) {
+          Write-Log 'Latest build errored; triggering one rebuild...'
+          & $Gh api $buildsApi -X POST *> (Join-Path $LogDir 'publish-pages-rebuild.log')
+          $rebuildTriggered = $true
+        }
+      }
+      $buildInfo = "commit=$bCommit status=$bStatus"
+    } else {
+      $buildInfo = 'pages/builds/latest request failed'
+    }
+
     $homeOk = $false
     $cssOk = $false
     try {
@@ -222,8 +266,8 @@ try {
       if ($respCss.StatusCode -eq 200) { $cssOk = $true }
     } catch { $lastError = $_.Exception.Message }
 
-    if ($homeOk -and $cssOk) { $verified = $true; break }
-    Write-Log ("  attempt {0}/20: home={1} css={2} lastError={3}" -f $i, $homeOk, $cssOk, $lastError)
+    if ($buildOk -and $homeOk -and $cssOk) { $verified = $true; break }
+    Write-Log ("  attempt {0}/20: buildOk={1} ({2}) deploySha={3} newStatic={4} home={5} css={6} lastError={7}" -f $i, $buildOk, $buildInfo, $deploySha, $pagesCount, $homeOk, $cssOk, $lastError)
     Start-Sleep -Seconds 12
   }
 

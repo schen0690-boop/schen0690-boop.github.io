@@ -1,104 +1,84 @@
 # 统计与算法笔记
 
-个人静态博客，基于 Hexo + NEXT 主题，内容涵盖统计推断、数值分析、统计建模与 AI 实践。
+个人静态博客，基于 Hexo 7 + NEXT 主题，记录统计推断、数值分析、统计建模与 AI 实践。
+
+- 源码仓库：<https://github.com/schen0690-boop/schen0690-boop.github.io>
+- 博客地址：<https://schen0690-boop.github.io/>
 
 ## 目录结构
 
-- `_config.yml`：站点配置（标题、作者、URL、主题、自定义 CSS 注入）
-- `source/_posts/`：Markdown 文章
-- `source/css/custom.css`：自定义浅色学术笔记风格样式
-- `package.json`：依赖与 clean / build / server 脚本
-
-## 安装依赖
-
-```bash
-npm install
+```
+_config.yml        站点配置（标题、作者、URL 等）
+_config.next.yml   NEXT 主题覆盖配置（scheme / darkmode / motion / inject.head）
+scripts/           Hexo 自定义脚本（把 inject.head 注入页面 <head>）
+source/_posts/     Markdown 文章
+source/css/custom.css  自定义样式
+public/            构建产物（已被 .gitignore 忽略）
+publish.ps1        一键发布脚本
+new-post.ps1       新建文章脚本
 ```
 
-## 写作
+## 分支说明
 
-```bash
-npx hexo new "文章标题"
-```
+| 分支 | 内容 | 说明 |
+| --- | --- | --- |
+| `main` | 博客源码（文章、配置、样式、脚本） | 日常只提交到这里 |
+| `gh-pages` | 纯静态页面（`public/` 内容 + `.nojekyll`） | 由 `publish.ps1` 自动覆盖推送，不要手工修改 |
 
-在 `source/_posts/` 下的 Markdown 文件中填写 front-matter：
+GitHub Pages 的发布源设置为 `gh-pages` 分支根目录（`build_type: legacy`），**不使用 GitHub Actions / workflow 文件**（账号的 gh token 没有 workflow 权限，也避免多维护一套 CI）。
 
-```yaml
----
-title: 文章标题
-date: 2025-01-01 09:00:00
-tags:
-  - 标签
-categories:
-  - 分类
----
-```
+## 以后怎么写博客
 
-## 本地预览
-
-```bash
-npm run server
-# 等价于 hexo server -i 127.0.0.1 -p 4000
-```
-
-打开 <http://127.0.0.1:4000/>。后台运行可使用 PowerShell：
+### 方式一：先建文章，再发布
 
 ```powershell
-Start-Process -FilePath "npx.cmd" -ArgumentList "hexo","server","-i","127.0.0.1","-p","4000" -WindowStyle Hidden
-```
-
-## 构建
-
-```bash
-npm run clean
-npm run build
-```
-
-生成结果位于 `public/`，验证首页包含站点标题与文章链接即可。
-
-## 发布（已上线）
-
-- 仓库：<https://github.com/schen0690-boop/schen0690-boop.github.io>
-- 博客：<https://schen0690-boop.github.io/>
-- 托管方式：GitHub Pages 从 `gh-pages` 分支根目录发布（未使用 GitHub Actions / workflow 文件）。
-
-### 以后写博客的 3 步流程
-
-```powershell
-# 1. 新建文章（生成 source/_posts/<slug>.md，带 title/date/tags/categories 模板）
+# 1. 新建文章：在 source/_posts/ 下生成带 title/date/tags/categories 的 Markdown
 powershell -NoProfile -ExecutionPolicy Bypass -File .\new-post.ps1 -Title "文章标题"
 
-# 2. 编辑 source/_posts/<slug>.md，第一段后保留 <!-- more --> 作为首页摘要分隔
+# 2. 编辑 source/_posts/文章标题.md：第一段后保留 <!-- more --> 作为首页摘要分隔
 
-# 3. 一键构建并发布（构建 → 推送 main → 推送 gh-pages → 验证线上）
+# 3. 构建并发布
 powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1
 ```
 
-### 脚本用法
+也可以一条命令直接创建模板并发布：
 
-`publish.ps1`（也可 `npm run publish`）
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\new-post.ps1 -Title "文章标题" -Publish
+```
 
-1. 调用官方 hexo CLI 执行 `clean` 与 `generate`，任一失败立即停止，不会推送坏构建；并校验 `public/index.html` 的 `<head>` 含 `/css/custom.css`。
-2. `git add -A`：有变更才 commit（默认信息带时间戳，可用 `-Message "说明"` 自定义），随后 `push origin main`。
-3. 在 `%TEMP%` 下创建临时目录，克隆或初始化 `gh-pages`，清理后复制 `public/*` 并写入 `.nojekyll`，拼接后按需 commit 并 push `origin gh-pages`，最后安全清理临时目录。
-4. 若 GitHub Pages 未配置，用 `gh api` 设为 `gh-pages` 分支根目录（`/`）；已配置则校验。
-5. 轮询 <https://schen0690-boop.github.io/> 最多约 180 秒，确认 HTTP 200 且含“统计与算法笔记”，`/css/custom.css` 返回 200；超时会报错但保留已推送结果。
+### 方式二：直接改已有文章
 
-`new-post.ps1`（也可 `npm run new-post -- -Title "标题"`）
+修改 `source/_posts/` 下的任意 `.md` 后运行：
 
-- `-Title`（必填）：文章标题，文件名由标题生成（保留中文，特殊字符转为 `-`，重名自动加后缀）。
-- `-Publish`（可选）：创建后立即调用 `publish.ps1` 发布。
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1
+# 或
+npm run publish
+```
 
-### 分支说明
+`publish.ps1` 可选参数 `-Message "提交说明"` 自定义 main 分支的提交信息，默认带时间戳。
 
-- `main`：博客源码（文章、配置、样式、脚本），日常提交在这里。
-- `gh-pages`：只存放 `public/` 构建产物与 `.nojekyll`，由 `publish.ps1` 自动推送，不要手工编辑。
+## publish.ps1 做了什么
 
-`.gitignore` 已排除 `node_modules/`、`public/`、`.deploy_git/`、`db.json`、`.logs/`。
+1. 用官方 hexo CLI 执行 `clean` 与 `generate`，任何一步失败立即停止（绝不推送坏构建）。
+2. 用正则检查 `public/index.html` 的 `<head>` 引用了 `/css/custom.css`。
+3. `git add -A`，有源码变更才 commit 并 `push origin main`。
+4. 在 `%TEMP%` 下新建 GUID 临时目录，克隆现有 `gh-pages`（或初始化 orphan 分支），清空后复制 `public/*` 并写入 `.nojekyll`，有变更才 commit 并 push，最后自动删除临时目录。
+5. 用 `gh api` 确认 Pages 配置为 `build_type=legacy`、`source=gh-pages/`，不一致时才 PUT 修正。
+6. 轮询 `pages/builds/latest`：有新静态提交时要求最新构建的 commit 等于本次部署 SHA 且 status 为 `built`，再检查公网首页与 `/css/custom.css` 均返回 200 才算成功（构建出错会自动触发一次重建，最多轮询约 4 分钟）。GitHub Pages 构建一般约 30–90 秒。
 
-### 回滚方法
+## 本地预览
 
-找到要撤销的那次提交（`git log --oneline`），执行：
+```powershell
+npm run server        # hexo server -i 127.0.0.1 -p 4000
+# 打开 http://127.0.0.1:4000/
+```
+
+## 失败排查与回滚
+
+- 失败时看 `.logs/publish.log`（每一步的完整输出在 `.logs/publish-*.log`，例如 `publish-generate.log`、`publish-git-push-gh-pages.log`）。
+- 如需撤销某次发布：找到对应提交后执行
 
 ```powershell
 git checkout main
@@ -108,3 +88,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\publish.ps1
 ```
 
 `git revert` 只撤销改动、保留历史；重跑 `publish.ps1` 会用回滚后的源码重新构建并覆盖 `gh-pages`，线上随之回退。
+
+`.gitignore` 已排除 `node_modules/`、`public/`、`.deploy_git/`、`.deploy_cache/`、`db.json`、`.logs/`、`.hexo/`。
